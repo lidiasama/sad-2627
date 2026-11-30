@@ -17,14 +17,15 @@ Los nombres de interfaz (enp0s3, enp0s8…) cambian de una máquina a otra. Aver
 
 ### 0.2 Direcciones IP
 En cada máquina, pon la IP de la tabla en el adaptador que corresponda (sustituye IFACE por el nombre de tu interfaz)
-- ```sudo ip addr add 203.0.113.10/24 dev IFACE```    # dmz-vpn, interfaz de net-externa
-- ```sudo ip addr add 10.0.20.1/24 dev IFACE```       # dmz-vpn, interfaz de net-lan
-- ```sudo ip addr add 10.0.20.20/24 dev IFACE```      # srv-hmi
-- ```sudo ip addr add 10.0.20.30/24 dev IFACE```      # srv-ca
-- ```sudo ip addr add 203.0.113.50/24 dev IFACE```    # cliente
-- ```sudo ip link set IFACE up```
+- ```sudo ip addr add 203.0.113.10/24 dev IFACE_EXTERNA```    # dmz-vpn, interfaz de net-externa
+- ```sudo ip addr add 10.0.20.1/24 dev IFACE_LAN```       # dmz-vpn, interfaz de net-lan
+- ```sudo ip addr add 10.0.20.20/24 dev IFACE_LAN```      # srv-hmi
+- ```sudo ip addr add 10.0.20.30/24 dev IFACE_LAN```      # srv-ca
+- ```sudo ip addr add 203.0.113.50/24 dev IFACE_EXTERNA```    # cliente
+- ```sudo ip link set IFACE_EXTERNA up```
 
 Estas direcciones se pierden al reiniciar. Para que persistan, añádelas a la configuración de red de tu distribución (netplan o /etc/network/interfaces).
+
 Comprueba la conectividad dentro de cada red:
 - ```ping -c 2 203.0.113.10```    # desde el cliente
 - ```ping -c 2 10.0.20.20```      # desde dmz-vpn
@@ -41,7 +42,8 @@ Volverás a conectarlos solo para instalar paquetes y copiar ficheros (Partes 1,
 Desde el cliente:
 - ```ping -c 2 10.0.20.20```
 
-Entrega 0. Captura del ping fallando (sin ruta o sin respuesta) y de ip -br a en el cliente.
+## Entrega 0. Captura del ping fallando (sin ruta o sin respuesta) y de ip -br a en el cliente.
+
 
 ## Parte 1 · Montar la CA con Easy-RSA y emitir los certificados
 En la UD3 montaste una CA a mano con openssl. Easy-RSA es un conjunto de scripts del propio proyecto OpenVPN que automatiza esos mismos comandos: tú indicas qué quieres (build-ca, gen-req, sign-req…) y él lanza por debajo los openssl necesarios, en la estructura de carpetas correcta y llevando el registro de todo lo emitido. Es la herramienta habitual para montar la PKI de una VPN.
@@ -260,10 +262,123 @@ Crea /etc/openvpn/server/server.conf:
 
 - port 1194
 - proto udp
+- dev tun
+- topology subnet
+- server 10.8.0.0 255.255.255.0
+- push "route 10.0.20.0 255.255.255.0"
+
+- ca ca.crt
+- cert vpn-gw.crt
+- key vpn-gw.key
+- dh none
+- tls-crypt ta.key
+- remote-cert-tls client
+- crl-verify crl.pem
+
+- data-ciphers AES-256-GCM:AES-128-GCM
+- tls-version-min 1.2
+
+- user nobody
+- group nogroup
+- persist-key
+- persist-tun
+- keepalive 10 120
+- verb 3
+
+### 2.5 Arrancar y comprobar
+- ```sudo systemctl enable --now openvpn-server@server```
+- ```systemctl status openvpn-server@server --no-pager```
+- ```ip -br a show tun0```
+- ```sudo ss -ulpn | grep 1194```
+- ```sudo journalctl -u openvpn-server@server -n 20 --no-pager```
+
+Debes ver el servicio activo, una interfaz tun0 con 10.8.0.1 y el puerto UDP 1194 escuchando.
+
+## Entrega 2. Capturas de systemctl status, ip -br a show tun0 y ss -ulpn.
+
+## Parte 3 · Cortafuegos mínimo en la pasarela
+Aún no hemos estudiado cortafuegos (es el RA4), pero la VPN sin filtro sería un agujero: un cliente con certificado llegaría a cualquier máquina de la LAN. Aquí aplicamos un filtro sencillo que solo deja pasar lo imprescindible.
+
+Sustituye los nombres de interfaz de las cinco primeras líneas por los tuyos (ip -br a) y guarda el fichero como /etc/nftables.conf:
+
+```#!/usr/sbin/nft -f
+flush ruleset
+
+define EXT  = "enp0s8"
+define LAN  = "enp0s9"
+define MGMT = "enp0s3"
+define VPN  = "tun0"
+define HMI  = 10.0.20.20
+
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    ct state established,related accept
+    iif "lo" accept
+    iifname $EXT udp dport 1194 accept
+    iifname { $LAN, $MGMT } tcp dport 22 accept
+    iifname $VPN icmp type echo-request accept
+  }
+
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    iifname $VPN oifname $LAN ip daddr $HMI tcp dport 22 accept
+    iifname $VPN oifname $LAN ip daddr $HMI icmp type echo-request accept
+  }
+}```
+
+Aplícalo con la consola de VirtualBox abierta por si te quedas sin acceso. Para deshacerlo: ``sudo nft flush ruleset```
+
+- ```sudo nft -c -f /etc/nftables.conf```     # solo comprueba la sintaxis
+- ```sudo nft -f /etc/nftables.conf```
+- ```sudo systemctl enable --now nftables```
+- ```sudo nft list ruleset```
+
+Entrega 3. Salida de sudo nft list ruleset.
+
+## Parte 4 · El cliente
+### 4.1 Colocar los ficheros
+OpenVPN y Easy-RSA ya los instalaste en el apartado 1.4. Prepara la carpeta de trabajo:
+- ```mkdir -p ~/vpn-torrent && cd ~/vpn-torrent```
+- ```cp ~/easy-rsa/pki/private/tecnico01.key```
+
+Copia aquí también ca.crt y tecnico01.crt (de srv-ca) y ta.key (de dmz-vpn). Protege las claves:
+- ```chmod 600 tecnico01.key ta.key```
+
+### 4.2 Configuración del cliente
+Crea ~/vpn-torrent/cliente.conf:
+- ```client
 dev tun
-topology subnet
-server 10.8.0.0 255.255.255.0
-push "route 10.0.20.0 255.255.255.0"
+proto udp
+remote 203.0.113.10 1194
+nobind
+persist-key
+persist-tun
+
+ca ca.crt
+cert tecnico01.crt
+key tecnico01.key
+tls-crypt ta.key
+remote-cert-tls server
+
+data-ciphers AES-256-GCM:AES-128-GCM
+verb 3 ```
+
+### 4.3 Conectar
+Con los adaptadores de gestión desconectados:
+- ```cd ~/vpn-torrent```
+- ```sudo openvpn --config cliente.conf```
+Debes ver al final Initialization Sequence Completed. Deja esa terminal abierta y abre otra para las pruebas.
+
+## Parte 5 · Comprobar que funciona
+En una segunda terminal del cliente:
+-```ip -br a show tun0```
+- ```ip route```
+- ```ping -c 2 10.8.0.1```
+- ```ping -c 2 10.0.20.20```
+- ```ssh USUARIO@10.0.20.20```
+
 
 
 
