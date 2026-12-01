@@ -456,19 +456,24 @@ Verás paquetes UDP al puerto 1194 con direcciones externas, sin rastro de 10.0.
 Imagina que le roban el portátil al técnico. En srv-ca (enciéndela):
 - ```cd ~/easy-rsa-ca```
 - ```./easyrsa revoke tecnico01```
+    <img width="613" height="726" alt="image" src="https://github.com/user-attachments/assets/e0956292-8483-4804-aee3-abc86c2b856d" />
+
 - ```./easyrsa gen-crl```
 - ```ls pki/revoked/certs_by_serial/```
 - ```cat pki/index.txt```
+    <img width="825" height="51" alt="image" src="https://github.com/user-attachments/assets/2f50de2a-2249-4e51-aea2-a8f9ca3e77e6" />
 
 revoke pide confirmación (yes) y la contraseña de la CA, marca el certificado como revocado en el registro y lo mueve de pki/issued/ a pki/revoked/certs_by_serial/, con su número de serie como nombre. No cambia nada en la pasarela: hasta que no generas la CRL con gen-crl y se la llevas, la pasarela no se entera.
 
 Comprueba con el certificado revocado (sustituye NUMERO_SERIE por el nombre del fichero que ha mostrado ls):
 - ```openssl verify -crl_check -CAfile pki/ca.crt -CRLfile pki/crl.pem pki/revoked/certs_by_serial/NUMERO_SERIE.crt ```
+    <img width="956" height="47" alt="image" src="https://github.com/user-attachments/assets/be274280-83a2-40e2-bff0-e801ade58867" />
 
 verify debe decir certificate revoked, y la línea del técnico en pki/index.txt debe empezar por R.
 
 Copia la nueva pki/crl.pem a dmz-vpn, en /etc/openvpn/server/crl.pem. Corta la conexión del cliente (Ctrl+C) y vuelve a conectar:
 - ```sudo journalctl -u openvpn-server@server -n 30 --no-pager | grep -i revoked```
+<img width="963" height="61" alt="image" src="https://github.com/user-attachments/assets/f605691f-9cc6-4c8c-a17b-262603fb7fc4" />
 
 La conexión debe fallar y el registro de la pasarela debe mencionar el certificado revocado.
 
