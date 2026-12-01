@@ -327,6 +327,8 @@ verb 3	| Nivel de detalle del registro. Con 3 se ven los eventos útiles sin rui
 - ```sudo journalctl -u openvpn-server@server -n 20 --no-pager```
 
 Debes ver el servicio activo, una interfaz tun0 con 10.8.0.1 y el puerto UDP 1194 escuchando.
+    
+    <img width="960" height="657" alt="image" src="https://github.com/user-attachments/assets/b8d69de0-2cae-42f6-ac5e-d932818f4e32" />
 
 ## Entrega 2. Capturas de systemctl status, ip -br a show tun0 y ss -ulpn.
 
@@ -335,32 +337,8 @@ Aún no hemos estudiado cortafuegos (es el RA4), pero la VPN sin filtro sería u
 
 Sustituye los nombres de interfaz de las cinco primeras líneas por los tuyos (ip -br a) y guarda el fichero como /etc/nftables.conf:
 
-```#!/usr/sbin/nft -f
-flush ruleset
+<img width="927" height="447" alt="image" src="https://github.com/user-attachments/assets/bb3c9b5c-cf79-4ac2-959d-0a7f28730617" />
 
-define EXT  = "enp0s8"
-define LAN  = "enp0s9"
-define MGMT = "enp0s3"
-define VPN  = "tun0"
-define HMI  = 10.0.20.20
-
-table inet filter {
-  chain input {
-    type filter hook input priority 0; policy drop;
-    ct state established,related accept
-    iif "lo" accept
-    iifname $EXT udp dport 1194 accept
-    iifname { $LAN, $MGMT } tcp dport 22 accept
-    iifname $VPN icmp type echo-request accept
-  }
-
-  chain forward {
-    type filter hook forward priority 0; policy drop;
-    ct state established,related accept
-    iifname $VPN oifname $LAN ip daddr $HMI tcp dport 22 accept
-    iifname $VPN oifname $LAN ip daddr $HMI icmp type echo-request accept
-  }
-}```
 
 Aplícalo con la consola de VirtualBox abierta por si te quedas sin acceso. Para deshacerlo: ``sudo nft flush ruleset```
 
@@ -369,35 +347,43 @@ Aplícalo con la consola de VirtualBox abierta por si te quedas sin acceso. Para
 - ```sudo systemctl enable --now nftables```
 - ```sudo nft list ruleset```
 
-Entrega 3. Salida de sudo nft list ruleset.
+<img width="962" height="362" alt="image" src="https://github.com/user-attachments/assets/bef4c4f3-e9f5-4c54-8c9d-49689dc28c30" />
+
+Qué dice la política:
+- Desde fuera, solo UDP 1194 hacia la pasarela.
+- Desde el túnel VPN, solo SSH y ping a 10.0.20.20 (el HMI). Todo lo demás se descarta.
+
+Si tu HMI expone otro puerto (por ejemplo la aplicación web hmi_planta), añade una línea forward equivalente para ese puerto y explica por qué.
+
+## Entrega 3. Salida de sudo nft list ruleset.
 
 ## Parte 4 · El cliente
 ### 4.1 Colocar los ficheros
 OpenVPN y Easy-RSA ya los instalaste en el apartado 1.4. Prepara la carpeta de trabajo:
+
 - ```mkdir -p ~/vpn-torrent && cd ~/vpn-torrent```
 - ```cp ~/easy-rsa/pki/private/tecnico01.key```
 
 Copia aquí también ca.crt y tecnico01.crt (de srv-ca) y ta.key (de dmz-vpn). Protege las claves:
 - ```chmod 600 tecnico01.key ta.key```
 
+  <img width="893" height="50" alt="image" src="https://github.com/user-attachments/assets/42c29b6c-7029-4980-b3d8-47da16092670" />
+
+**Qué ficheros son y por qué están aquí**
+El cliente necesita lo mismo que la pasarela, pero visto desde su lado: demostrar quién es y comprobar que la pasarela es de verdad.
+
+Fichero	| De dónde viene | Para qué lo usa el cliente | 	¿Secreto?
+---------|--------------|----------------------------|---------------
+ca.crt |	srv-ca |	Para verificar el certificado de la pasarela. Solo aceptará una pasarela firmada por esta CA. Sin él, cualquiera podría hacerse pasar por ella	| No
+tecnico01.crt |	srv-ca	| Es su «carnet»: lo enseña a la pasarela para identificarse	| No
+tecnico01.key|	Generada aquí en el apartado 1.4 |	Clave privada con la que demuestra que el carnet es suyo. Solo debe estar en este equipo	| Sí
+ta.key |	dmz-vpn (apartado 2.3) |	Misma clave compartida que tiene la pasarela. Sin ella los paquetes se descartan sin respuesta y parece que no hay nadie al otro lado	| Sí
+
 ### 4.2 Configuración del cliente
 Crea ~/vpn-torrent/cliente.conf:
-- ```client
-dev tun
-proto udp
-remote 203.0.113.10 1194
-nobind
-persist-key
-persist-tun
 
-ca ca.crt
-cert tecnico01.crt
-key tecnico01.key
-tls-crypt ta.key
-remote-cert-tls server
+<img width="652" height="310" alt="image" src="https://github.com/user-attachments/assets/4fb08bf9-b7f5-45b3-886e-53c20f1ea6eb" />
 
-data-ciphers AES-256-GCM:AES-128-GCM
-verb 3 ```
 
 ### 4.3 Conectar
 Con los adaptadores de gestión desconectados:
@@ -407,15 +393,96 @@ Debes ver al final Initialization Sequence Completed. Deja esa terminal abierta 
 
 ## Parte 5 · Comprobar que funciona
 En una segunda terminal del cliente:
--```ip -br a show tun0```
+- ```ip -br a show tun0```
 - ```ip route```
 - ```ping -c 2 10.8.0.1```
 - ```ping -c 2 10.0.20.20```
 - ```ssh USUARIO@10.0.20.20```
 
+<img width="818" height="587" alt="image" src="https://github.com/user-attachments/assets/1d00b834-5923-4e2a-8cf9-7e92926c6fdf" />
+
+<img width="717" height="166" alt="image" src="https://github.com/user-attachments/assets/0830b674-21f7-4757-bd43-eb9eac4035a0" />
 
 
+**Qué estás comprobando en realidad**
+Cada orden prueba una capa distinta, ordenadas de lo más cercano a lo más lejano. Si algo falla, el punto donde se rompe te dice dónde está el problema:
 
+Orden |	Qué comprueba |	Qué demuestra si funciona |	Si falla, mira…
+ip -br a show tun0	| Que existe la interfaz del túnel y tiene una IP del rango 10.8.0.x |	El handshake TLS terminó bien: la pasarela aceptó tu certificado y te asignó una dirección	| Certificados, ta.key, el registro de la pasarela (apartado «Cuando algo falla»)
+ip route |	Que hay una ruta a 10.0.20.0/24 por tun0	| El cliente recibió el push "route …" del servidor. Todo lo que va a esa red entra en el túnel; el resto del tráfico sigue por su camino normal	| El push del servidor; client en el cliente
+ping 10.8.0.1	| Que llegas al otro extremo del túnel, la pasarela |	El túnel funciona de extremo a extremo. Esta prueba no sale de la pasarela, así que aún no depende de la LAN |	Regla input de nftables para el ping desde tun0
+ping 10.0.20.20	| Que el paquete atraviesa la pasarela hasta el HMI y vuelve	La pasarela reenvía (apartado 2.1), el filtro lo permite (Parte 3) y el HMI sabe contestar (apartado 0.3)	| ip_forward, regla forward, ruta de retorno en srv-hmi
+ssh USUARIO@10.0.20.20	| Que además puedes usar un servicio del HMI, y que este te autentica por su cuenta |	La VPN te da acceso a la red, no a la máquina. El HMI sigue pidiendo contraseña y segundo factor	| Regla forward para TCP 22; el servicio SSH del HMI
+
+Lo importante:
+- Si ping 10.8.0.1 funciona y ping 10.0.20.20 no, el túnel está bien. El fallo está en el reenvío, el filtro o la ruta de retorno.
+- El ping 10.0.20.20 es el mismo comando que fallaba en la prueba 0.4. Ahora funciona porque has entrado por la VPN. Eso demuestra que la VPN es el único camino. Pero solo vale si los adaptadores de gestión estaban desconectados: si no, el paquete podría haber llegado por otro lado.
+- En la pasarela, el registro (journalctl -u openvpn-server@server) debe mostrar el nombre del certificado (tecnico01) junto a la IP de origen. En el HMI, el registro de SSH mostrará 10.8.0.x como origen. Con las dos cosas se puede reconstruir quién entró, desde dónde y cuándo.
+- Entrar por SSH exige dos controles distintos: el certificado (que decide quién llega al HMI) y la contraseña con segundo factor (que decide quién entra en el HMI). Si falla uno, el otro sigue ahí.
+
+El SSH al HMI te pedirá, además de la contraseña, el código de segundo factor que configuraste en la Fase 0. Ese es el segundo factor de la entrada.
+
+## Parte 6 · Pruebas de ataque y defensa
+### 6.1 La ruta no es un control de acceso
+La pasarela le anunció al cliente la red 10.0.20.0/24, toda la LAN, pero solo el HMI está permitido. Comprueba que el filtro hace su trabajo.
+Desde el cliente, con la VPN conectada:
+- ```ping -c 2 10.0.20.30```            # srv-ca, debe fallar
+- ```nmap -Pn -p 22 10.0.20.30```       # srv-ca, debe salir filtered
+- ```nmap -Pn -p 22 10.0.20.20```       # srv-hmi, debe salir open
+
+<img width="721" height="535" alt="image" src="https://github.com/user-attachments/assets/bd91779e-50ca-4699-922a-a8750449c409" />
+
+Prueba también a añadir a mano una ruta hacia otra red y a escanearla. El cliente controla su propia tabla de rutas, pero el filtro de la pasarela no depende de ella.
+- ```sudo ip route add 192.168.99.0/24 dev tun0```
+- ```ping -c 2 192.168.99.1```          # no debe llegar
+
+<img width="767" height="150" alt="image" src="https://github.com/user-attachments/assets/858b3577-f4b0-4ec4-88de-96b5a200d9f2" />
+
+### 6.2 Qué ve un atacante en el cable
+En dmz-vpn, captura el tráfico por la interfaz de net-externa mientras haces ssh al HMI desde el cliente:
+- ```sudo tcpdump -i IFACE_EXTERNA -n udp port 1194 -c 20```
+    <img width="697" height="421" alt="image" src="https://github.com/user-attachments/assets/2835d84e-3887-4dbf-996a-2de2d2319861" />
+
+Verás paquetes UDP al puerto 1194 con direcciones externas, sin rastro de 10.0.20.20 ni del contenido. Compara con la misma captura sobre tun0 (dentro del túnel):
+- ```sudo tcpdump -i tun0 -n -c 20```
+    <img width="710" height="175" alt="image" src="https://github.com/user-attachments/assets/316c2dca-3af9-4786-81b1-c384a59ce148" />
+
+## Entrega 6. Las dos capturas y una explicación de la diferencia (confidencialidad).
+- En cuanto a la confidencialidad (que los datos sigan siendo privados), el túnel funciona como un sobre opaco y cerrado:
+  - Por fuera (en el cable exterior): Si alguien espía la conexión desde fuera, solo ve un paquete cerrado y sellado entre dos direcciones públicas, sin poder leer lo que hay dentro ni saber a qué ordenador de la oficina va dirigido.
+  - Por dentro (al llegar a la puerta de entrada): Solo cuando el paquete llega a nuestro servidor VPN y se comprueba que tiene la llave correcta, se abre el sobre y los datos se leen con normalidad para llevarlos a su destino interno.
+
+## 6.3 Revocar un certificado
+Imagina que le roban el portátil al técnico. En srv-ca (enciéndela):
+- ```cd ~/easy-rsa-ca```
+- ```./easyrsa revoke tecnico01```
+- ```./easyrsa gen-crl```
+- ```ls pki/revoked/certs_by_serial/```
+- ```cat pki/index.txt```
+
+revoke pide confirmación (yes) y la contraseña de la CA, marca el certificado como revocado en el registro y lo mueve de pki/issued/ a pki/revoked/certs_by_serial/, con su número de serie como nombre. No cambia nada en la pasarela: hasta que no generas la CRL con gen-crl y se la llevas, la pasarela no se entera.
+
+Comprueba con el certificado revocado (sustituye NUMERO_SERIE por el nombre del fichero que ha mostrado ls):
+- ```openssl verify -crl_check -CAfile pki/ca.crt -CRLfile pki/crl.pem pki/revoked/certs_by_serial/NUMERO_SERIE.crt ```
+
+verify debe decir certificate revoked, y la línea del técnico en pki/index.txt debe empezar por R.
+
+Copia la nueva pki/crl.pem a dmz-vpn, en /etc/openvpn/server/crl.pem. Corta la conexión del cliente (Ctrl+C) y vuelve a conectar:
+- ```sudo journalctl -u openvpn-server@server -n 30 --no-pager | grep -i revoked```
+
+La conexión debe fallar y el registro de la pasarela debe mencionar el certificado revocado.
+
+ ## Entrega 7. Salida de verify, de pki/index.txt, el intento de reconexión fallido y la línea del registro.
+
+## Parte 7 · Preguntas de reflexión
+Responde con tus palabras, en 3 o 4 líneas cada una:
+
+1. Un atacante roba tecnico01.key. ¿Qué puede hacer y qué le falta para entrar?
+2. ¿Por qué ca.key no sale nunca de srv-ca? ¿Qué podría hacer alguien que la robara?
+3. ¿Qué ocurre si la CRL caduca y nadie la renueva?
+4. La ruta del túnel anunciaba toda la LAN. ¿Por qué eso no era un problema? ¿Qué lo habría convertido en uno?
+5. Si cae la propia pasarela, ¿qué consigue el atacante y qué lo frena? Relaciona la respuesta con la DMZ y con los flujos que definiste en la Práctica 1.
+6. Si firmaras el certificado del técnico con sign-req server en lugar de sign-req client, ¿qué podría hacer ese técnico que ahora no puede? ¿Qué mecanismo de OpenVPN lo impediría
 
 
 
