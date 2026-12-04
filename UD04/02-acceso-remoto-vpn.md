@@ -483,12 +483,22 @@ La conexión debe fallar y el registro de la pasarela debe mencionar el certific
 Responde con tus palabras, en 3 o 4 líneas cada una:
 
 1. Un atacante roba tecnico01.key. ¿Qué puede hacer y qué le falta para entrar?
-2. ¿Por qué ca.key no sale nunca de srv-ca? ¿Qué podría hacer alguien que la robara?
-3. ¿Qué ocurre si la CRL caduca y nadie la renueva?
-4. La ruta del túnel anunciaba toda la LAN. ¿Por qué eso no era un problema? ¿Qué lo habría convertido en uno?
-5. Si cae la propia pasarela, ¿qué consigue el atacante y qué lo frena? Relaciona la respuesta con la DMZ y con los flujos que definiste en la Práctica 1.
-6. Si firmaras el certificado del técnico con sign-req server en lugar de sign-req client, ¿qué podría hacer ese técnico que ahora no puede? ¿Qué mecanismo de OpenVPN lo impediría
+  Con esta clave privada el atacante puede firmar la negociación TLS demostrando que posee la identidad del técnico, pero no puede entrar por si solo. Le faltan tres piezas: el certificado público del cliente, el certificado raíz de la CA para validar el servidor y la clave estática ta.key, sin la cual la pasarela descarta los paquetes sin quiera inicial el handshake TLS.
 
+2. ¿Por qué ca.key no sale nunca de srv-ca? ¿Qué podría hacer alguien que la robara?
+La clave privada raíz nunca sale de srv-ca para evitar que una intrusión en un servidor expuesto permita robarla. Si un atacante la sustrajera y conociera su contraseña, comprometería toda la confianza de la empresa: podría emitir y firmar certificados falsos totalmente válidos para suplantar tanto a nuevos clientes como al propio servidor VPN.
+
+3. ¿Qué ocurre si la CRL caduca y nadie la renueva?
+  Si la lista de revocación (crl.pem) supera su fecha de validez y nadie la renueva, OpenVPN rechazará todas las conexiones nuevas de cualquier cliente. Por seguridad la libreria criptográfica considera invalida una lista caducada para evitar aceptar por error certificados que pudieran haber sido revocados.
+
+4. La ruta del túnel anunciaba toda la LAN. ¿Por qué eso no era un problema? ¿Qué lo habría convertido en uno?
+  Anunciar toda la subred en las rutas de OpenVPN no supone un problema porque el enrutamiento solo indica por dónde enviar los paquetes, pero quien realmente filtra es el cortafuegos (nftables) en dmz-vpn, que bloquea el tráfico desde tun0 excepto hacia srv-hmi. Se habría convertido en un fallo grave si la política por defecto del cortafuegos hubiera sido accept en local de drop.
+
+5. Si cae la propia pasarela, ¿qué consigue el atacante y qué lo frena? Relaciona la respuesta con la DMZ y con los flujos que definiste en la Práctica 1.
+  Si el atacante toma el control de dmz-vpn, obtiene su clave privada (vpn-gw.key), ta.key y la capacidad de interceptar el tráfico descifrado que cruza tun0, pero no puede emitir certificados nuevos porque srv-ca está aislada. Al estar ubicada en la DMZ, los flujos definidos impiden que la DMZ inicie conexiones libres hacia la red interna, limitando el salto lateral del atacante solo al servidor hmi y protegiendo al resto de equipos internos.
+
+7. Si firmaras el certificado del técnico con sign-req server en lugar de sign-req client, ¿qué podría hacer ese técnico que ahora no puede? ¿Qué mecanismo de OpenVPN lo impediría
+  Un certificado firmado como server incluye la extensión de uso TLL Web Server Authentication, lo que permitiría al técnico montar un servidor VPN falso y hacerse pasar por la pasarela légitima ante otros compañeros para interceptar sus conexiones. OpenVPN impide este abuso mediante la directiva remote-cert-tls client en el servidor, la cual rechaza certificados que no sean explicitamente de cliente, y remote-cert-tls server en los clientes.
 
 
 
