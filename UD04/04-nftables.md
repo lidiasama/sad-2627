@@ -1,5 +1,25 @@
 # Práctica 4 · Cortafuegos con nftables, a mano
 
+## Antes de empezar
+Haz un snapshot de dmz-vpn, srv-hmi y cliente.
+En dmz-vpn, guarda lo que hay ahora:
+- sudo cp /etc/nftables.conf ~/nftables.conf.p2
+- sudo nft list ruleset > ~/ruleset-p2.nft
+  <img width="528" height="55" alt="image" src="https://github.com/user-attachments/assets/e12ace63-79e8-47da-b753-b5e513f8c966" />
+
+En dmz-vpn comprueba que reenvía tráfico: ```sysctl net.ipv4.ip_forward``` debe dar 1.
+  <img width="380" height="32" alt="image" src="https://github.com/user-attachments/assets/f82540dc-7eca-4a7b-ad5e-298e8599e9d6" />
+
+En srv-hmi comprueba qué escucha: ```ss -tlnp```. Si no hay nada en el puerto 8080, levanta un servicio de prueba:
+- ```python3 -m http.server 8080 --bind 10.0.20.20```
+(déjalo en una terminal aparte).
+<img width="1085" height="151" alt="image" src="https://github.com/user-attachments/assets/de97ea55-d8c9-49a3-acac-c1b0e8a0325d" />
+
+En cliente, añade la ruta hacia la LAN a través de dmz-vpn (no es permanente):
+- ```sudo ip route add 10.0.20.0/24 via 203.0.113.10```
+Prueba que, sin cortafuegos propio, el cliente llega:
+- ```curl -m 5 http://10.0.20.20:8080/``` debe responder. Si no responde, resuélvelo antes de seguir.
+  
 # Parte A · Cortafuegos del propio equipo (cadena input)
 Protegemos a dmz-vpn: ¿quién puede hablar con ella?
 
