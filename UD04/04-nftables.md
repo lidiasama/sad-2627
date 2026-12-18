@@ -200,6 +200,7 @@ Si no aparece nada en el registro, comprueba que el contador sube. Algunos entor
 # Parte C · Fichero y persistencia
 Todo lo hecho en terminal se pierde al reiniciar. Pásalo a un fichero.
 1. Genera un fichero con tus reglas finales en dmz-vpn, ~/practica4.nft, con esta estructura (completa lo que falta con tu tabla A + B):
+- ```sudo nano ~/practica4.nft```
 ```
 #!/usr/sbin/nft -f
 flush ruleset
@@ -216,15 +217,63 @@ table inet practica {
 }
 ```
 
+<img width="836" height="392" alt="image" src="https://github.com/user-attachments/assets/5280a8e9-3c24-487c-94d6-8d7bdf72ac7a" />
+
 2. Comprueba la sintaxis sin aplicar: sudo nft -c -f ~/practica4.nft
+  <img width="462" height="22" alt="image" src="https://github.com/user-attachments/assets/bd5d4a0d-1c08-4511-98fe-965a7cf7dd79" />
+
 3. Introduce un error a propósito (una palabra mal escrita), vuelve a comprobar y pega el mensaje. Corrígelo.
+  <img width="965" height="67" alt="image" src="https://github.com/user-attachments/assets/ddd30702-8aa3-4d42-9e17-c4a646bfb9cd" />
+
 4. Cárgalo: sudo nft -f ~/practica4.nft y repite una prueba de la parte A y otra de la B.
+- En cliente, repite una prueba de la Parte A y otra de la Parte B:
+  - ping -c 2 203.0.113.10
+  - ping -c 2 10.0.20.20
+    <img width="672" height="357" alt="image" src="https://github.com/user-attachments/assets/3c84b917-2723-453c-be55-4da66d000cac" />
+    
 5. Responde: ¿qué ventaja tiene cargar el fichero entero frente a ir añadiendo reglas una a una?
+Cargar el fichero tiene varias ventajas frente a ir introduciendo reglas manualmente una por una:
+- Si hay un error de sintaxis o una referencia inválida, no se aplica ningún cambio parcial. Al añadir reglas sueltas un fallo a mitad de proceso o aplicar policy drop antes de permitir SSH o establised,related puede dejarte bloqueado fuera de la máquina o con el cortafuegos en un estado inconsistente.
+- Si el fichero empieza con flush ruleset, limpia las reglas antiguas y carga las nuevas dentro ed la misma operación atómica. Así se evita arrastrar reglas de prueba olvidadas o dejar el equipo momentaneamente desprotegido.
+- Puedes comprobar que el archivo es correcto en memoria con sudo nft -c -f [archivo] antes de tocar las reglas activas del sistema
+- Como las reglas se evalúan en orden secuencial, al verlas todas juntas facilita detectar errores lógicos, añadir comentarios y evitar reglas dobles.
+- Se puede reutilizar como copia de seguridad, reaplicar en otros equipos o configurar para que se cargue de forma automática al arrancar.
 
 # Parte D · Caza de errores
+Un compañero ha escrito este fichero para que cliente pueda entrar por SSH a dmz-vpn (22/tcp), hacer ping y abrir la web de srv-hmi (8080/tcp). No funciona. Guárdalo como ~/roto.nft y cárgalo (ajusta los nombres de interfaz):
+```
+#!/usr/sbin/nft -f
+flush ruleset
 
+define EXT     = "enp0s8"
+define LAN     = "enp0s9"
+define CLIENTE = 203.0.113.50
+define HMI     = 10.0.20.20
 
+table inet practica {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    ct state established,related accept
+    iifname $LAN tcp dport 22 counter accept
+    iifname $EXT icmp type echo-request counter accept
+  }
 
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ip saddr 203.0.113.0/24 counter drop
+    ip saddr $CLIENTE ip daddr $HMI tcp dport 8080 counter accept
+  }
+}
+```
+1. Carga el fichero y anota los síntomas desde cliente: ping, ssh/nmap al 22 y web al 8080.
+  <img width="743" height="575" alt="image" src="https://github.com/user-attachments/assets/81862b62-2a8b-4071-84e6-dbf83ae1bfa3" />
 
+2. Usa sudo nft list ruleset (con los contadores) y tcpdump en srv-hmi para localizar cada error. Hay más de uno, y alguno solo se ve después de arreglar el anterior.
+  <img width="873" height="245" alt="image" src="https://github.com/user-attachments/assets/9630cfd8-7ef3-40b9-b9d1-801271f4e5f7" />
+
+3. Corrige uno por uno, probando tras cada cambio.
+4. En tu documento, para cada error: síntoma, cómo lo descubriste (qué comando), causa y arreglo.
+
+Al terminar, restaura el estado de la Práctica 2: sudo nft -f ~/ruleset-p2.nft y comprueba que la VPN vuelve a funcionar.
 
 
